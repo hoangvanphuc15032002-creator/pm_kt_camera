@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Live View - {{ nvr.name }}{% endblock %}
+
+{% block extra_css %}
+body { background-color: #000; }
+.cam-container { position: relative; background: #111; border: 1px solid #333; aspect-ratio: 16/9; overflow: hidden; }
+.cam-feed { width: 100%; height: 100%; object-fit: contain; display: none; }
+.pagination-container { display: flex; justify-content: center; gap: 10px; padding: 20px; }
+.page-btn { background: #222; color: #fff; border: 1px solid #444; padding: 8px 15px; border-radius: 4px; cursor: pointer; }
+.page-btn.active { background: #ffc107; color: #000; border-color: #ffc107; font-weight: bold; }
+.cam-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; z-index: 1; color: #555; }
+{% endblock %}
+
+{% block content %}
+<div class="row g-2 mt-2" id="cameraGrid">
+    {% for cam in cameras %}
+    <div class="col-12 col-md-6 col-lg-4 cam-wrapper d-none" data-channel="{{ cam.channel_number }}" data-status="{{ cam.status }}">
+        <div class="cam-container shadow-sm">
+            <div class="cam-overlay" id="overlay_{{ cam.channel_number }}">
+                {% if cam.status == 'Online' %}
+                    <div class="spinner-border spinner-border-sm text-warning"></div>
+                {% else %}
+                    <span class="text-danger small">OFFLINE</span>
+                {% endif %}
+            </div>
+            <img src="" class="cam-feed" id="cam_{{ cam.channel_number }}">
+            <div style="position: absolute; bottom: 0; width: 100%; background: rgba(0,0,0,0.5); color: #fff; font-size: 11px; padding: 2px 8px; z-index: 2;">
+                CH{{ cam.channel_number }}: {{ cam.name }}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+<div class="pagination-container" id="paginationBox"></div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const nvrId = {{ nvr.id }};
+        const wsUrl = `${window.location.protocol==='https:'?'wss:':'ws:'}//${window.location.host}/api/ws/live/${nvrId}`;
+        const ws = new WebSocket(wsUrl);
+
+        const camsPerPage = 6; // Đặt 6 để tối ưu tốc độ
+        let currentPage = 1;
+        const wrappers = Array.from(document.querySelectorAll('.cam-wrapper'));
+
+        function renderPagination() {
+            const total = Math.ceil(wrappers.length / camsPerPage);
+            let html = '';
+            for(let i=1; i<=total; i++) {
+                html += `<button class="page-btn ${i===currentPage?'active':''}" onclick="changePage(${i})">Trang ${i}</button>`;
+            }
+            document.getElementById('paginationBox').innerHTML = html;
+        }
+
+        window.changePage = function(page) {
+            currentPage = page;
+            renderPagination();
+            const start = (page-1) * camsPerPage;
+            const end = start + camsPerPage;
+            const activeCh = [];
+
+            wrappers.forEach((el, i) => {
+                const ch = parseInt(el.dataset.channel);
+                if(i >= start && i < end) {
+                    el.classList.remove('d-none');
+                    if(el.dataset.status === 'Online') activeCh.push(ch);
+                } else {
+                    el.classList.add('d-none');
+                }
+            });
+            // Gửi yêu cầu danh sách kênh mới cho Server
+            if(ws.readyState === 1) ws.send(JSON.stringify({channels: activeCh}));
+        };
+
+        ws.onopen = () => changePage(1);
+
+        ws.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            const img = document.getElementById('cam_' + data.channel);
+            const overlay = document.getElementById('overlay_' + data.channel);
+            if(img) {
+                // Sử dụng requestAnimationFrame để mượt mà hơn
+                requestAnimationFrame(() => {
+                    img.src = 'data:image/jpeg;base64,' + data.image;
+                    img.style.display = 'block';
+                    if(overlay) overlay.style.display = 'none';
+                });
+            }
+        };
+    });
+</script>
+{% endblock %}

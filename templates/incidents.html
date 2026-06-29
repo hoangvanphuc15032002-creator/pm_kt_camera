@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+
+{% block title %}Bảng Theo Dõi Camera - Camera Monitor{% endblock %}
+
+{% block extra_css %}
+/* Tái hiện màu sắc và cấu trúc của bảng Excel */
+.excel-table { border-collapse: collapse; width: 100%; color: #fff; background-color: #1e1e1e; }
+.excel-table th, .excel-table td { border: 1px solid #444; vertical-align: middle; padding: 12px 8px; }
+.excel-header { background-color: #8fbc8f; color: black; font-weight: bold; font-size: 1.2rem; }
+.excel-sub-header { background-color: #a3cca3; color: black; font-weight: bold; }
+
+/* Ô điền người kiểm tra / Dropdown */
+.select-flat { background-color: #2a2a2a; color: #ffc107; border: 1px solid #555; padding: 6px; border-radius: 4px; outline: none; font-weight: bold; width: 100%; text-align: center; cursor: pointer; }
+.select-flat:focus { border-color: #0dcaf0; }
+
+/* Item Camera lỗi bên trong ô Ghi Chú */
+.incident-item { background-color: #2c2c2c; border-left: 4px solid #dc3545; padding: 10px; margin-bottom: 8px; border-radius: 4px; text-align: left; position: relative; }
+.incident-item.resolved { border-left-color: #198754; background-color: #222; opacity: 0.8; }
+.inc-input { background: #1a1a1a; color: #fff; border: 1px solid #555; padding: 4px 8px; border-radius: 3px; outline: none; }
+.inc-input:focus { border-color: #ffc107; }
+.custom-btn { padding: 6px 14px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: all 0.2s; color: #fff; text-decoration: none; }
+.custom-btn-info { background-color: #0dcaf0; color: #000; }
+.custom-btn:hover { filter: brightness(1.1); }
+{% endblock %}
+
+{% block nav_actions %}
+<div class="d-flex align-items-center">
+    <label class="text-light me-2 fw-bold small">Từ ngày:</label>
+    <input type="date" id="startDate" class="inc-input me-3" style="background-color: #2a2a2a; cursor: pointer;">
+    
+    <label class="text-light me-2 fw-bold small">Đến ngày:</label>
+    <input type="date" id="endDate" class="inc-input me-3" style="background-color: #2a2a2a; cursor: pointer;">
+    
+    <button class="custom-btn custom-btn-info shadow-sm" onclick="loadDashboard()">
+        <i class="fas fa-filter me-1"></i> Lọc dữ liệu
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="mt-4 shadow-lg rounded" style="overflow: hidden;">
+    <table class="excel-table text-center">
+        <thead>
+            <tr>
+                <th colspan="6" class="excel-header py-3"><i class="fas fa-table me-2"></i>BẢNG THEO DÕI TÌNH TRẠNG CAMERA HÀNG NGÀY</th>
+            </tr>
+            <tr class="excel-sub-header py-2">
+                <th style="width: 12%;">NGÀY THÁNG</th>
+                <th style="width: 8%;">BUỔI</th>
+                <th style="width: 10%;">THỜI GIAN</th>
+                <th style="width: 15%;">NGƯỜI KIỂM TRA</th>
+                <th style="width: 10%;">CAMERA MẤT</th>
+                <th style="width: 45%;">GHI CHÚ (CHI TIẾT & NGƯỜI XỬ LÝ)</th>
+            </tr>
+        </thead>
+        <tbody id="dashboardBody">
+            <tr><td colspan="6" class="py-5"><span class="spinner-border text-success"></span> Đang nạp dữ liệu...</td></tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // Thiết lập bộ lọc mặc định là 7 ngày gần nhất khi vừa mở trang
+        const today = new Date();
+        const lastWeek = new Date(today);
+        lastWeek.setDate(today.getDate() - 6);
+        
+        document.getElementById('endDate').value = today.toISOString().split('T')[0];
+        document.getElementById('startDate').value = lastWeek.toISOString().split('T')[0];
+        
+        loadDashboard();
+    });
+
+    async function loadDashboard() {
+        const start = document.getElementById('startDate').value;
+        const end = document.getElementById('endDate').value;
+        
+        let url = '/api/shift-dashboard/';
+        if (start && end) {
+            url += `?start_date=${start}&end_date=${end}`;
+        }
+
+        try {
+            const res = await fetch(url);
+            const data = await res.json();
+            
+            let html = '';
+            if(data.dashboard.length === 0) {
+                html = '<tr><td colspan="6" class="text-warning py-5">Không có dữ liệu trong khoảng thời gian này.</td></tr>';
+            } else {
+                data.dashboard.forEach(day => {
+                    let shift1 = day.shifts[0]; // Ca Sáng
+                    let shift2 = day.shifts[1]; // Ca Chiều
+                    
+                    html += `
+                    <tr>
+                        <td rowspan="2" class="fw-bold fs-5" style="background-color: #222;">${day.display_date}</td>
+                        <td class="fw-bold">${shift1.shift_name}</td>
+                        <td class="text-info fw-bold fs-5">${shift1.time}</td>
+                        <td>${renderChecker(day.raw_date, shift1.shift_name, shift1.checker_id, data.staffs)}</td>
+                        <td class="fs-4 fw-bold ${shift1.offline_count > 0 ? 'text-danger' : 'text-success'}">${shift1.offline_count}</td>
+                        <td class="p-2">${renderIncidents(shift1.incidents, data.staffs)}</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-bold">${shift2.shift_name}</td>
+                        <td class="text-info fw-bold fs-5">${shift2.time}</td>
+                        <td>${renderChecker(day.raw_date, shift2.shift_name, shift2.checker_id, data.staffs)}</td>
+                        <td class="fs-4 fw-bold ${shift2.offline_count > 0 ? 'text-danger' : 'text-success'}">${shift2.offline_count}</td>
+                        <td class="p-2">${renderIncidents(shift2.incidents, data.staffs)}</td>
+                    </tr>
+                    `;
+                });
+            }
+            document.getElementById('dashboardBody').innerHTML = html;
+        } catch (e) {
+            document.getElementById('dashboardBody').innerHTML = '<tr><td colspan="6" class="text-danger py-5">Lỗi kết nối CSDL!</td></tr>';
+        }
+    }
+
+    function renderChecker(date_str, shift_type, checker_id, staffs) {
+        let options = `<option value="">-- Chọn tên --</option>`;
+        staffs.forEach(s => {
+            options += `<option value="${s.id}" ${checker_id === s.id ? 'selected' : ''}>${s.name}</option>`;
+        });
+        return `<select class="select-flat" onchange="setChecker('${date_str}', '${shift_type}', this.value)">${options}</select>`;
+    }
+
+    function renderIncidents(incidents, staffs) {
+        if (incidents.length === 0) return '<span class="text-muted fst-italic">Không có sự cố</span>';
+        
+        let html = '';
+        incidents.forEach(inc => {
+            let staffOpts = `<option value="">- Ai khắc phục? -</option>`;
+            staffs.forEach(s => { staffOpts += `<option value="${s.id}" ${inc.resolved_by_id === s.id ? 'selected' : ''}>${s.name}</option>`; });
+
+            html += `
+            <div class="incident-item ${inc.is_resolved ? 'resolved' : ''}">
+                <div class="d-flex justify-content-between mb-1">
+                    <div class="fw-bold text-warning" style="font-size: 0.95rem;">
+                        <i class="fas fa-video-slash me-1"></i> [${inc.nvr}] - ${inc.cam} <span class="text-light fw-normal fst-italic">(${inc.type})</span>
+                    </div>
+                    <i class="fas fa-trash text-danger" style="cursor: pointer; padding: 2px;" onclick="deleteIncident(${inc.id}, '${inc.cam}')" title="Xóa bỏ lỗi này"></i>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <input type="text" class="inc-input flex-grow-1" id="note_${inc.id}" value="${inc.notes}" placeholder="Nhập ghi chú lỗi / sửa..." onblur="updateIncident(${inc.id})">
+                    
+                    <select class="inc-input text-info fw-bold" style="width: 150px;" id="fixer_${inc.id}" onchange="updateIncident(${inc.id})">
+                        ${staffOpts}
+                    </select>
+
+                    <div class="form-check form-switch ms-2 mb-0">
+                        <input class="form-check-input" type="checkbox" style="transform: scale(1.3); cursor: pointer;" id="check_${inc.id}" ${inc.is_resolved ? 'checked' : ''} onchange="updateIncident(${inc.id})">
+                        <label class="form-check-label fw-bold text-${inc.is_resolved ? 'success' : 'muted'} ms-1">${inc.is_resolved ? 'Đã lên' : 'Đang lỗi'}</label>
+                    </div>
+                </div>
+            </div>`;
+        });
+        return html;
+    }
+
+    async function setChecker(date_str, shift_type, checker_id) {
+        if (!checker_id) return;
+        await fetch(`/api/shift-records/`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ date_str: date_str, shift_type: shift_type, checker_id: parseInt(checker_id) })
+        });
+        Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Đã lưu Người kiểm tra', showConfirmButton: false, timer: 1000, background: '#1e1e1e', color: '#e0e0e0'});
+    }
+
+    async function updateIncident(id) {
+        const note = document.getElementById(`note_${id}`).value;
+        const fixer_id = document.getElementById(`fixer_${id}`).value;
+        const is_resolved = document.getElementById(`check_${id}`).checked;
+
+        if (is_resolved && !fixer_id) {
+            Swal.fire('Chú ý', 'Vui lòng chọn Tên người khắc phục trước khi đánh dấu Đã lên!', 'warning');
+            document.getElementById(`check_${id}`).checked = false;
+            return;
+        }
+
+        await fetch(`/api/incidents/${id}`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                is_resolved: is_resolved,
+                notes: note,
+                resolved_by_id: fixer_id ? parseInt(fixer_id) : null
+            })
+        });
+
+        if (document.activeElement.type === 'checkbox') {
+            loadDashboard();
+        } else {
+            Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Đã lưu ghi chú', showConfirmButton: false, timer: 1000, background: '#1e1e1e', color: '#e0e0e0'});
+        }
+    }
+
+    // GỌI API XÓA BỎ LỖI RÁC DO THAO TÁC NHẦM
+    async function deleteIncident(id, camName) {
+        Swal.fire({
+            title: 'Xóa sự cố này?',
+            text: `Bạn có chắc muốn xóa bản ghi lỗi của Camera: ${camName}?`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Xóa ngay',
+            cancelButtonText: 'Hủy',
+            background: '#1e1e1e', color: '#e0e0e0'
+        }).then(async (result) => {
+            if (result.isConfirmed) {
+                await fetch(`/api/incidents/${id}`, { method: 'DELETE' });
+                loadDashboard(); // Tải lại bảng để mất đi ngay lập tức
+            }
+        });
+    }
+</script>
+{% endblock %}

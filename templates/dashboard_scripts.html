@@ -1,0 +1,371 @@
+<script>
+    function searchDashboard() {
+        const query = document.getElementById('searchDashboardInput').value.toLowerCase().trim();
+        const nvrContainers = document.querySelectorAll('.nvr-container');
+
+        nvrContainers.forEach(container => {
+            const nvrName = container.dataset.nvrName.toLowerCase();
+            let isNvrMatch = nvrName.includes(query);
+            let hasMatchingCam = false;
+
+            const cameras = container.querySelectorAll('.camera-item');
+            cameras.forEach(cam => {
+                const camName = cam.dataset.camName.toLowerCase();
+                const badge = cam.querySelector('.camera-badge');
+                badge.classList.remove('highlight-cam');
+
+                if (query !== '' && camName.includes(query)) {
+                    hasMatchingCam = true;
+                    badge.classList.add('highlight-cam');
+                }
+            });
+
+            if (isNvrMatch || hasMatchingCam || query === '') {
+                container.style.display = '';
+                if (query !== '' && hasMatchingCam) {
+                    const collapseDiv = container.querySelector('.collapse');
+                    if(collapseDiv && !collapseDiv.classList.contains('show')) new bootstrap.Collapse(collapseDiv, {toggle: false}).show();
+                }
+            } else {
+                container.style.display = 'none';
+            }
+        });
+    }
+
+    async function submitNVR(event, methodType, nvrId) {
+        event.preventDefault();
+        const prefix = methodType === 'POST' ? 'nvr' : 'editNvr';
+        const name = encodeURIComponent(document.getElementById(prefix + 'Name').value);
+        const address = encodeURIComponent(document.getElementById(prefix + 'Address').value);
+        const port = encodeURIComponent(document.getElementById(prefix + 'Port').value);
+        const user = encodeURIComponent(document.getElementById(prefix + 'User').value);
+        const pwd = encodeURIComponent(document.getElementById(prefix + 'Pwd').value);
+        
+        let url = `/api/nvrs/?name=${name}&add_method=IP/Domain&address=${address}&port=${port}&user=${user}&pwd=${pwd}`;
+        if (methodType === 'PUT') url = `/api/nvrs/${nvrId}?name=${name}&add_method=IP/Domain&address=${address}&port=${port}&user=${user}&pwd=${pwd}`;
+
+        try {
+            const res = await fetch(url, { method: methodType });
+            if(res.ok) window.location.reload(); 
+            else Swal.fire('Lỗi', 'Thông tin không hợp lệ', 'error');
+        } catch (e) { Swal.fire('Lỗi', 'Không kết nối được server', 'error'); }
+    }
+
+    async function deleteNVR(id, name) {
+        Swal.fire({ title: 'Xóa NVR?', text: `Xóa NVR ${name} và TOÀN BỘ camera của nó?`, icon: 'warning', showCancelButton: true, background: '#1e1e1e', color: '#e0e0e0' })
+        .then(async (result) => {
+            if (result.isConfirmed) {
+                await fetch(`/api/nvrs/${id}`, { method: 'DELETE' });
+                window.location.reload();
+            }
+        });
+    }
+
+    function openEditModal(id, name, address, port, user) {
+        document.getElementById('editNvrId').value = id;
+        document.getElementById('editNvrName').value = name;
+        document.getElementById('editNvrAddress').value = address;
+        document.getElementById('editNvrPort').value = port;
+        document.getElementById('editNvrUser').value = user;
+        document.getElementById('editNvrPwd').value = ""; 
+        new bootstrap.Modal(document.getElementById('editNvrModal')).show();
+    }
+
+    let isCamListChanged = false; 
+    let currentScannedCameras = [];
+
+    function openManageCamModal(nvrId, nvrName) {
+        isCamListChanged = false;
+        document.getElementById('mngNvrId').value = nvrId;
+        document.getElementById('mngNvrName').innerText = nvrName;
+        switchTab('auto-scan');
+        document.getElementById('scanResultArea').innerHTML = '<div class="text-center text-muted fst-italic py-3">Bấm nút phía trên để bắt đầu kéo dữ liệu.</div>';
+        document.getElementById('saveBulkBtn').style.display = 'none';
+        resetCamForm();
+        loadManageCamTable(nvrId);
+        new bootstrap.Modal(document.getElementById('manageCameraModal')).show();
+    }
+
+    function switchTab(tabId) {
+        document.querySelectorAll('.manage-tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.manage-tab-pane').forEach(p => p.classList.remove('active'));
+        
+        document.querySelector(`.manage-tab-btn[onclick="switchTab('${tabId}')"]`).classList.add('active');
+        document.getElementById(tabId).classList.add('active');
+    }
+
+    async function triggerAutoScan() {
+        const nvrId = document.getElementById('mngNvrId').value;
+        const btn = document.getElementById('scanCamBtn');
+        const area = document.getElementById('scanResultArea');
+        
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Đang kéo dữ liệu NVR...';
+        btn.disabled = true;
+        area.innerHTML = '';
+        
+        try {
+            const res = await fetch(`/api/nvrs/${nvrId}/scan-channels`);
+            if (res.ok) {
+                currentScannedCameras = await res.json();
+                
+                if (currentScannedCameras.length === 0) {
+                    area.innerHTML = '<div class="text-center text-warning py-3">NVR trống hoặc không phản hồi.</div>';
+                    document.getElementById('saveBulkBtn').style.display = 'none';
+                } else {
+                    let html = '';
+                    currentScannedCameras.forEach((cam, index) => {
+                        html += `
+                        <div class="scanned-cam-card" style="background: #222; border: 1px solid #444; padding: 10px; margin-bottom: 10px; border-radius: 4px;">
+                            <label style="display: flex; align-items: center; cursor: pointer; margin-bottom: 8px;">
+                                <input type="checkbox" class="cam-select-cb" data-idx="${index}" style="margin-right: 8px;" checked>
+                                <strong style="color: #0dcaf0; min-width: 45px;">CH ${cam.channel_number}: </strong>
+                                <input type="text" class="cam-name" id="sc_name_${index}" style="background: transparent; border: none; color: #fff; margin-left: 5px; width: 100%; outline: none;" value="${cam.name}" placeholder="Tên Camera">
+                            </label>
+                            <div style="display: flex; gap: 5px; margin-bottom: 5px;">
+                                <select id="sc_remote_${index}" style="width: 35%; padding: 5px; background: #111; color: #0dcaf0; border: 1px solid #444; border-radius: 3px;">
+                                    <option value="false">Nội bộ (LAN)</option>
+                                    <option value="true">Từ xa</option>
+                                </select>
+                                <input type="text" class="cam-ip" id="sc_ip_${index}" style="width: 40%; padding: 5px; background: #111; color: #fff; border: 1px solid #444;" value="${cam.ip_address}" placeholder="IP">
+                                <input type="number" class="cam-port" id="sc_port_${index}" style="width: 25%; padding: 5px; background: #111; color: #fff; border: 1px solid #444;" value="${cam.port}" placeholder="Port">
+                            </div>
+                            <div style="display: flex; gap: 5px;">
+                                <input type="text" class="cam-user" id="sc_user_${index}" style="width: 50%; padding: 5px; background: #111; color: #fff; border: 1px solid #444;" value="${cam.username}" placeholder="User">
+                                <input type="password" class="cam-pwd" id="sc_pwd_${index}" style="width: 50%; padding: 5px; background: #111; color: #fff; border: 1px solid #444;" value="${cam.password}" placeholder="Nhập Pass">
+                            </div>
+                        </div>`;
+                    });
+                    area.innerHTML = html;
+                    document.getElementById('saveBulkBtn').style.display = 'block';
+                }
+            } else {
+                area.innerHTML = '<div class="text-center text-danger py-3">NVR Offline hoặc thông tin đăng nhập sai.</div>';
+            }
+        } catch (e) {
+            area.innerHTML = '<div class="text-center text-danger py-3">Lỗi mất kết nối đến server.</div>';
+        }
+        
+        btn.innerHTML = '<i class="fas fa-satellite-dish me-1"></i> Quét Lại NVR';
+        btn.disabled = false;
+    }
+
+    async function submitBulkScanned() {
+        const nvrId = document.getElementById('mngNvrId').value;
+        const btn = document.getElementById('saveBulkBtn');
+        const origHtml = btn.innerHTML;
+        
+        let payloadCameras = [];
+        document.querySelectorAll('.cam-select-cb:checked').forEach(cb => {
+            const idx = cb.getAttribute('data-idx');
+            const camInfo = currentScannedCameras[idx];
+            
+            payloadCameras.push({
+                name: document.getElementById(`sc_name_${idx}`).value,
+                ip_address: document.getElementById(`sc_ip_${idx}`).value,
+                port: parseInt(document.getElementById(`sc_port_${idx}`).value),
+                username: document.getElementById(`sc_user_${idx}`).value,
+                password: document.getElementById(`sc_pwd_${idx}`).value,
+                channel_number: parseInt(camInfo.channel_number),
+                is_remote: document.getElementById(`sc_remote_${idx}`).value === 'true'
+            });
+        });
+
+        if (payloadCameras.length === 0) {
+            Swal.fire('Chú ý', 'Bạn chưa chọn camera nào.', 'warning');
+            return;
+        }
+
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Đang lưu đa luồng...';
+        btn.disabled = true;
+
+        try {
+            const res = await fetch(`/api/nvrs/${nvrId}/cameras/bulk`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cameras: payloadCameras })
+            });
+            
+            if (res.ok) {
+                Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Đã thêm thành công!', showConfirmButton: false, timer: 1500, background: '#1e1e1e', color: '#e0e0e0'});
+                isCamListChanged = true;
+                document.getElementById('scanResultArea').innerHTML = '<div class="text-center text-success py-3"><i class="fas fa-check-circle fa-2x mb-2"></i><br>Đã thêm vào danh sách quản lý!</div>';
+                btn.style.display = 'none';
+                loadManageCamTable(nvrId);
+                fetch('/api/nvrs/force-scan', { method: 'POST' }); 
+            } else {
+                Swal.fire('Lỗi', 'Gặp lỗi khi lưu', 'error');
+            }
+        } catch (e) { Swal.fire('Lỗi', 'Không thể kết nối máy chủ', 'error'); }
+        
+        btn.innerHTML = origHtml;
+        btn.disabled = false;
+    }
+
+    async function loadManageCamTable(nvrId) {
+        const tbody = document.getElementById('mngCamTableBody');
+        tbody.innerHTML = '<tr><td colspan="4"><span class="spinner-border text-info my-3"></span></td></tr>';
+        try {
+            const res = await fetch(`/api/nvrs/${nvrId}/cameras`);
+            const data = await res.json();
+            
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-muted fst-italic py-3">Chưa có camera nào được thêm.</td></tr>';
+                return;
+            }
+
+            let html = '';
+            data.forEach(cam => {
+                let stColor = cam.status && cam.status.includes('Online') ? 'text-success' : 'text-danger';
+                let remoteBadge = cam.is_remote ? '<span class="badge bg-secondary ms-1">Từ xa</span>' : '';
+                html += `
+                <tr>
+                    <td class="fw-bold text-info fs-5">${cam.channel_number}</td>
+                    <td class="text-start">
+                        <div class="fw-bold">${cam.name} ${remoteBadge}</div>
+                        <div class="small text-muted">${cam.ip_address}:${cam.port}</div>
+                    </td>
+                    <td class="${stColor} small fw-bold">${cam.status}</td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-warning px-2 py-0" onclick="editCamPrompt(${cam.id}, '${cam.name}', '${cam.ip_address}', ${cam.port}, '${cam.username}', ${cam.channel_number}, ${cam.is_remote})" title="Sửa"><i class="fas fa-edit"></i></button>
+                        <button class="btn btn-sm btn-outline-danger px-2 py-0 ms-1" onclick="deleteCameraInModal(${cam.id}, '${cam.name}')" title="Xóa"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>`;
+            });
+            tbody.innerHTML = html;
+        } catch (e) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-danger">Lỗi tải dữ liệu</td></tr>';
+        }
+    }
+
+    function editCamPrompt(id, name, ip, port, user, channel, isRemote) {
+        switchTab('manual-add'); 
+        document.getElementById('camFormTitle').innerText = "Cập Nhật Camera";
+        document.getElementById('camFormTitle').className = "text-warning fw-bold mb-3 border-bottom border-secondary pb-2";
+        document.getElementById('mngCamId').value = id;
+        document.getElementById('mngCamName').value = name;
+        document.getElementById('mngCamIp').value = ip;
+        document.getElementById('mngCamPort').value = port;
+        document.getElementById('mngCamUser').value = user;
+        document.getElementById('mngCamChannel').value = channel;
+        document.getElementById('mngCamIsRemote').value = isRemote ? 'true' : 'false';
+        
+        document.getElementById('mngCamPwd').required = false; 
+        document.getElementById('pwdStar').style.display = 'none';
+        
+        const btnSubmit = document.getElementById('mngCamSubmitBtn');
+        btnSubmit.innerHTML = '<i class="fas fa-save me-1"></i> Cập Nhật';
+        btnSubmit.className = 'custom-btn custom-btn-warning flex-grow-1';
+        
+        document.getElementById('mngCamCancelBtn').style.display = 'block';
+    }
+
+    function resetCamForm() {
+        document.getElementById('manageCamForm').reset();
+        document.getElementById('camFormTitle').innerText = "Thêm Camera Mới";
+        document.getElementById('camFormTitle').className = "text-info fw-bold mb-3 border-bottom border-secondary pb-2";
+        document.getElementById('mngCamId').value = "";
+        
+        document.getElementById('mngCamPwd').required = true;
+        document.getElementById('pwdStar').style.display = 'inline';
+        
+        const btnSubmit = document.getElementById('mngCamSubmitBtn');
+        btnSubmit.innerHTML = '<i class="fas fa-plus me-1"></i> Thêm Camera';
+        btnSubmit.className = 'custom-btn custom-btn-success flex-grow-1';
+        
+        document.getElementById('mngCamCancelBtn').style.display = 'none';
+    }
+
+    async function submitManageCam(event) {
+        event.preventDefault();
+        const btn = document.getElementById('mngCamSubmitBtn');
+        const origHtml = btn.innerHTML;
+        btn.innerHTML = 'Đang xử lý...';
+        btn.disabled = true;
+
+        const nvrId = document.getElementById('mngNvrId').value;
+        const camId = document.getElementById('mngCamId').value;
+        const payload = {
+            name: document.getElementById('mngCamName').value,
+            ip_address: document.getElementById('mngCamIp').value,
+            port: parseInt(document.getElementById('mngCamPort').value),
+            username: document.getElementById('mngCamUser').value,
+            password: document.getElementById('mngCamPwd').value,
+            channel_number: parseInt(document.getElementById('mngCamChannel').value),
+            is_remote: document.getElementById('mngCamIsRemote').value === 'true'
+        };
+
+        try {
+            let res;
+            if (camId) res = await fetch(`/api/cameras/${camId}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            else res = await fetch(`/api/nvrs/${nvrId}/cameras`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            
+            if(res.ok) {
+                isCamListChanged = true;
+                resetCamForm();
+                loadManageCamTable(nvrId);
+                fetch('/api/nvrs/force-scan', { method: 'POST' }); 
+            }
+        } catch (e) { Swal.fire('Lỗi', 'Không kết nối được', 'error'); }
+        
+        btn.innerHTML = origHtml;
+        btn.disabled = false;
+    }
+
+    async function deleteCameraInModal(camId, name) {
+        Swal.fire({ title: 'Xóa Camera?', text: `Chắc chắn xóa ${name}?`, icon: 'warning', showCancelButton: true, background: '#1e1e1e', color: '#e0e0e0' })
+        .then(async (result) => {
+            if (result.isConfirmed) {
+                const res = await fetch(`/api/cameras/${camId}`, { method: 'DELETE' });
+                if (res.ok) {
+                    isCamListChanged = true;
+                    loadManageCamTable(document.getElementById('mngNvrId').value);
+                    if (document.getElementById('mngCamId').value == camId) resetCamForm(); 
+                }
+            }
+        });
+    }
+
+    function closeAndReload() {
+        bootstrap.Modal.getInstance(document.getElementById('manageCameraModal')).hide();
+        if (isCamListChanged) refreshDashboard(); 
+    }
+
+    async function toggleSpecial(event, camId) {
+        event.stopPropagation(); 
+        await fetch(`/api/cameras/${camId}/toggle-special`, { method: 'PUT' });
+        refreshDashboard();
+    }
+
+    let singleCamWs = null;
+    function viewSingleCam(event, camId, title) {
+        event.stopPropagation(); 
+        document.getElementById('singleCamTitle').innerHTML = `<i class="fas fa-video me-2"></i> ${title}`;
+        document.getElementById('singleCamImg').style.display = 'none';
+        document.getElementById('singleCamLoading').style.display = 'block';
+        
+        new bootstrap.Modal(document.getElementById('singleCamModal')).show();
+        if (singleCamWs) singleCamWs.close();
+
+        const wsUrl = `${window.location.protocol==='https:'?'wss:':'ws:'}//${window.location.host}/api/ws/live/camera/${camId}`;
+        singleCamWs = new WebSocket(wsUrl);
+
+        singleCamWs.onmessage = (event) => {
+            const data = JSON.parse(event.data);
+            const img = document.getElementById('singleCamImg');
+            img.src = 'data:image/jpeg;base64,' + data.image;
+            img.style.display = 'block';
+            document.getElementById('singleCamLoading').style.display = 'none';
+        };
+    }
+    
+    document.getElementById('singleCamModal').addEventListener('hidden.bs.modal', function () {
+        if (singleCamWs) { singleCamWs.close(); singleCamWs = null; }
+        document.getElementById('singleCamImg').src = '';
+    });
+
+    async function refreshDashboard() {
+        const btn = document.getElementById('manualRefreshBtn');
+        if (btn) btn.innerHTML = '<i class="fas fa-sync-alt fa-spin me-1"></i> Đang quét...';
+        await fetch('/api/nvrs/force-scan', { method: 'POST' });
+        window.location.reload();
+    }
+</script>

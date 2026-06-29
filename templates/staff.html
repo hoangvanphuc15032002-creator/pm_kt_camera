@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+
+{% block title %}Quản Lý Nhân Sự & Bot - Camera Monitor{% endblock %}
+
+{% block extra_css %}
+.custom-form-wrapper { padding: 15px; background-color: #1a1a1a; border-radius: 6px; border: 1px solid #333; }
+.custom-field { margin-bottom: 15px; text-align: left; }
+.custom-field label { display: block; margin-bottom: 6px; color: #bbb; font-weight: 500; font-size: 0.9rem; }
+.custom-field input { width: 100%; padding: 10px 12px; background-color: #2a2a2a; border: 1px solid #444; color: #fff; border-radius: 4px; outline: none; transition: border-color 0.2s; box-sizing: border-box; }
+.custom-field input:focus { border-color: #0dcaf0; }
+.custom-btn { padding: 10px 18px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: all 0.2s; color: #fff; }
+.custom-btn-success { background-color: #198754; }
+.custom-btn-warning { background-color: #ffc107; color: #000; }
+.custom-btn-secondary { background-color: #6c757d; }
+.custom-btn-primary { background-color: #0d6efd; }
+.custom-btn:hover { filter: brightness(1.1); }
+{% endblock %}
+
+{% block content %}
+<div class="row mt-4">
+    <div class="col-md-4">
+        <div class="custom-form-wrapper mb-4">
+            <h5 class="text-info fw-bold mb-4" id="staffFormTitle"><i class="fas fa-user-plus me-2"></i>Thêm Nhân Viên IT</h5>
+            <form id="staffForm" onsubmit="submitStaff(event)">
+                <input type="hidden" id="staffId">
+                <div class="custom-field">
+                    <label>Họ và Tên *</label>
+                    <input type="text" id="staffName" placeholder="VD: Nguyễn Văn A" required>
+                </div>
+                <div class="custom-field">
+                    <label>Telegram ID</label>
+                    <input type="text" id="staffTelegram" placeholder="Nhập ID số (VD: 123456789)">
+                    <small class="text-muted fst-italic">Bảo nhân viên bấm vào nút của Bot trên nhóm để lấy mã ID</small>
+                </div>
+                <div class="custom-field">
+                    <label>Số Điện Thoại</label>
+                    <input type="text" id="staffPhone" placeholder="VD: 0987654321">
+                </div>
+                <div class="d-flex mt-4" style="gap: 10px;">
+                    <button type="submit" class="custom-btn custom-btn-success flex-grow-1" id="submitStaffBtn"><i class="fas fa-save me-1"></i> Lưu Nhân Viên</button>
+                    <button type="button" class="custom-btn custom-btn-secondary" style="display: none;" id="cancelStaffBtn" onclick="resetStaffForm()"><i class="fas fa-times"></i> Hủy</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="custom-form-wrapper border-primary">
+            <h5 class="text-primary fw-bold mb-4"><i class="fas fa-robot me-2"></i>Cấu Hình Bot Telegram</h5>
+            <form id="botConfigForm" onsubmit="submitBotConfig(event)">
+                <div class="custom-field">
+                    <label>Bot Token *</label>
+                    <input type="password" id="botToken" placeholder="Lấy từ @BotFather" required>
+                </div>
+                <div class="custom-field">
+                    <label>Group ID (Chat ID) *</label>
+                    <input type="text" id="botGroupId" placeholder="VD: -100123456789" required>
+                    <small class="text-muted fst-italic">Chat vào nhóm có Bot và xem ID in ra ở màn hình chạy code</small>
+                </div>
+                <div class="d-flex mt-4" style="gap: 10px;">
+                    <button type="submit" class="custom-btn custom-btn-primary flex-grow-1" id="submitBotBtn"><i class="fas fa-cogs me-1"></i> Lưu Cấu Hình Bot</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-md-8">
+        <div class="card bg-dark border-secondary shadow-sm">
+            <div class="card-header border-secondary bg-black bg-opacity-25">
+                <h5 class="mb-0 text-light"><i class="fas fa-users me-2 text-primary"></i>Danh Sách Kỹ Thuật Viên</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-dark table-hover table-striped m-0 align-middle text-center">
+                        <thead class="table-active">
+                            <tr>
+                                <th>#</th>
+                                <th class="text-start">Họ Tên</th>
+                                <th>Telegram ID</th>
+                                <th>Điện Thoại</th>
+                                <th>Hành Động</th>
+                            </tr>
+                        </thead>
+                        <tbody id="staffTableBody">
+                            <tr><td colspan="5"><span class="spinner-border text-info my-3"></span></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        loadStaffList();
+        loadBotConfig();
+    });
+
+    // ================ LOGIC CẤU HÌNH BOT ================
+    async function loadBotConfig() {
+        try {
+            const res = await fetch('/api/bot-config/');
+            const data = await res.json();
+            document.getElementById('botToken').value = data.bot_token || "";
+            document.getElementById('botGroupId').value = data.group_id || "";
+        } catch(e) {}
+    }
+
+    async function submitBotConfig(event) {
+        event.preventDefault();
+        const payload = {
+            bot_token: document.getElementById('botToken').value,
+            group_id: document.getElementById('botGroupId').value
+        };
+        const btn = document.getElementById('submitBotBtn');
+        btn.innerHTML = 'Đang lưu...';
+        btn.disabled = true;
+
+        try {
+            const res = await fetch(`/api/bot-config/`, {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+                Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Đã lưu Cấu Hình Bot!', showConfirmButton: false, timer: 1500, background: '#1e1e1e', color: '#e0e0e0'});
+            }
+        } catch(e) {}
+        btn.innerHTML = '<i class="fas fa-cogs me-1"></i> Lưu Cấu Hình Bot';
+        btn.disabled = false;
+    }
+
+    // ================ LOGIC NHÂN SỰ IT ================
+    async function loadStaffList() {
+        const tbody = document.getElementById('staffTableBody');
+        try {
+            const res = await fetch('/api/staff/');
+            const data = await res.json();
+            
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-muted fst-italic py-4">Chưa có nhân viên nào trong hệ thống.</td></tr>';
+                return;
+            }
+
+            let html = '';
+            data.forEach((staff, index) => {
+                html += `
+                <tr>
+                    <td class="text-muted">${index + 1}</td>
+                    <td class="text-start fw-bold text-light">${staff.name}</td>
+                    <td><span class="badge bg-secondary fs-6">${staff.telegram_id || 'Chưa liên kết'}</span></td>
+                    <td class="text-info">${staff.phone || '---'}</td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-warning py-0 px-2" onclick="editStaff(${staff.id}, '${staff.name}', '${staff.telegram_id || ''}', '${staff.phone || ''}')" title="Sửa"><i class="fas fa-edit"></i></button>
+                        <button class="btn btn-sm btn-outline-danger py-0 px-2 ms-1" onclick="deleteStaff(${staff.id}, '${staff.name}')" title="Xóa"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>`;
+            });
+            tbody.innerHTML = html;
+        } catch (e) {
+            tbody.innerHTML = '<tr><td colspan="5" class="text-danger py-4">Lỗi tải dữ liệu máy chủ</td></tr>';
+        }
+    }
+
+    function editStaff(id, name, telegram, phone) {
+        document.getElementById('staffFormTitle').innerHTML = '<i class="fas fa-user-edit me-2"></i>Sửa Thông Tin';
+        document.getElementById('staffFormTitle').classList.replace('text-info', 'text-warning');
+        
+        document.getElementById('staffId').value = id;
+        document.getElementById('staffName').value = name;
+        document.getElementById('staffTelegram').value = telegram;
+        document.getElementById('staffPhone').value = phone;
+        
+        const btn = document.getElementById('submitStaffBtn');
+        btn.innerHTML = '<i class="fas fa-save me-1"></i> Cập Nhật';
+        btn.className = 'custom-btn custom-btn-warning flex-grow-1';
+        
+        document.getElementById('cancelStaffBtn').style.display = 'block';
+    }
+
+    function resetStaffForm() {
+        document.getElementById('staffForm').reset();
+        document.getElementById('staffId').value = '';
+        
+        document.getElementById('staffFormTitle').innerHTML = '<i class="fas fa-user-plus me-2"></i>Thêm Nhân Viên IT';
+        document.getElementById('staffFormTitle').classList.replace('text-warning', 'text-info');
+        
+        const btn = document.getElementById('submitStaffBtn');
+        btn.innerHTML = '<i class="fas fa-save me-1"></i> Lưu Nhân Viên';
+        btn.className = 'custom-btn custom-btn-success flex-grow-1';
+        
+        document.getElementById('cancelStaffBtn').style.display = 'none';
+    }
+
+    async function submitStaff(event) {
+        event.preventDefault();
+        const id = document.getElementById('staffId').value;
+        const payload = {
+            name: document.getElementById('staffName').value,
+            telegram_id: document.getElementById('staffTelegram').value,
+            phone: document.getElementById('staffPhone').value
+        };
+
+        try {
+            let res;
+            if (id) {
+                res = await fetch(`/api/staff/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            } else {
+                res = await fetch(`/api/staff/`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+            }
+            
+            if (res.ok) {
+                Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Lưu thành công!', showConfirmButton: false, timer: 1500, background: '#1e1e1e', color: '#e0e0e0'});
+                resetStaffForm();
+                loadStaffList();
+            } else {
+                Swal.fire('Lỗi', 'Dữ liệu không hợp lệ', 'error');
+            }
+        } catch (e) {
+            Swal.fire('Lỗi', 'Lỗi kết nối máy chủ', 'error');
+        }
+    }
+
+    async function deleteStaff(id, name) {
+        Swal.fire({ title: 'Xóa Nhân Viên?', text: `Xóa thông tin của ${name}?`, icon: 'warning', showCancelButton: true, background: '#1e1e1e', color: '#e0e0e0' })
+        .then(async (result) => {
+            if (result.isConfirmed) {
+                const res = await fetch(`/api/staff/${id}`, { method: 'DELETE' });
+                if (res.ok) {
+                    if (document.getElementById('staffId').value == id) resetStaffForm();
+                    loadStaffList();
+                }
+            }
+        });
+    }
+</script>
+{% endblock %}

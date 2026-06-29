@@ -1,0 +1,141 @@
+<div class="modal fade" id="addNvrModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark text-light border-secondary">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title fw-bold"><i class="fas fa-plus-circle text-primary me-2"></i>Thêm NVR</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0">
+                <form id="addNvrForm" class="custom-form-wrapper" onsubmit="submitNVR(event, 'POST', '')">
+                    <div class="custom-field"><label>Tên Đầu Ghi *</label><input type="text" id="nvrName" required></div>
+                    <div class="custom-field"><label>IP Đầu Thu *</label><input type="text" id="nvrAddress" required></div>
+                    <div class="custom-flex-row">
+                        <div class="custom-field" style="flex: 0.4;"><label>Port *</label><input type="number" id="nvrPort" value="8889" required></div>
+                        <div class="custom-field"><label>Tài khoản *</label><input type="text" id="nvrUser" value="admin" required></div>
+                    </div>
+                    <div class="custom-field"><label>Mật khẩu NVR</label><input type="password" id="nvrPwd"></div>
+                    <div class="text-end mt-3"><button type="submit" class="custom-btn custom-btn-primary" id="submitBtn"><i class="fas fa-save me-1"></i> Lưu Thiết Bị</button></div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editNvrModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-dark text-light border-secondary">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title fw-bold"><i class="fas fa-edit text-warning me-2"></i>Sửa NVR</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0">
+                <form id="editNvrForm" class="custom-form-wrapper" onsubmit="submitNVR(event, 'PUT', document.getElementById('editNvrId').value)">
+                    <input type="hidden" id="editNvrId">
+                    <div class="custom-field"><label>Tên Đầu Ghi *</label><input type="text" id="editNvrName" required></div>
+                    <div class="custom-field"><label>IP Đầu Thu *</label><input type="text" id="editNvrAddress" required></div>
+                    <div class="custom-flex-row">
+                        <div class="custom-field" style="flex: 0.4;"><label>Port *</label><input type="number" id="editNvrPort" required></div>
+                        <div class="custom-field"><label>Tài khoản *</label><input type="text" id="editNvrUser" required></div>
+                    </div>
+                    <div class="custom-field"><label>Mật khẩu (Để trống nếu k đổi)</label><input type="password" id="editNvrPwd" placeholder="***"></div>
+                    <div class="text-end mt-3"><button type="submit" class="custom-btn custom-btn-warning" id="editSubmitBtn"><i class="fas fa-save me-1"></i> Cập Nhật</button></div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="manageCameraModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content bg-dark text-light border-secondary">
+            <div class="modal-header border-secondary bg-success bg-opacity-25">
+                <h5 class="modal-title fw-bold"><i class="fas fa-cogs text-success me-2"></i>Quản Lý Camera - <span id="mngNvrName" class="text-white"></span></h5>
+                <button type="button" class="btn-close btn-close-white" onclick="closeAndReload()"></button>
+            </div>
+            <div class="modal-body p-3">
+                <div class="d-flex" style="gap: 20px;">
+                    <div style="flex: 0 0 42%;">
+                        <div class="custom-form-wrapper" style="height: 100%;">
+                            <input type="hidden" id="mngNvrId">
+                            <div class="manage-tabs">
+                                <button class="manage-tab-btn active" onclick="switchTab('auto-scan')"><i class="fas fa-magic me-1"></i> Kéo từ NVR</button>
+                                <button class="manage-tab-btn" onclick="switchTab('manual-add')" id="manualTabBtn"><i class="fas fa-edit me-1"></i> Khai Báo Tay</button>
+                            </div>
+                            <div id="auto-scan" class="manage-tab-pane active">
+                                <button class="custom-btn custom-btn-info w-100 mb-3" onclick="triggerAutoScan()" id="scanCamBtn">
+                                    <i class="fas fa-satellite-dish me-1"></i> Kéo danh sách IP từ NVR
+                                </button>
+                                <div id="scanResultArea" style="max-height: 400px; overflow-y: auto; padding-right: 5px; margin-bottom: 15px;">
+                                    <div class="text-center text-muted fst-italic py-3">Bấm nút phía trên để bắt đầu.</div>
+                                </div>
+                                <button class="custom-btn custom-btn-success w-100" id="saveBulkBtn" style="display: none;" onclick="submitBulkScanned()">
+                                    <i class="fas fa-save me-1"></i> Lưu Các Camera Đã Chọn
+                                </button>
+                            </div>
+                            <div id="manual-add" class="manage-tab-pane">
+                                <h6 class="text-info fw-bold mb-3 pb-2" id="camFormTitle">Thêm Camera IP Mới</h6>
+                                <form id="manageCamForm" onsubmit="submitManageCam(event)">
+                                    <input type="hidden" id="mngCamId">
+                                    <div class="custom-field"><label>Tên Camera *</label><input type="text" id="mngCamName" required placeholder="VD: Cam Cổng Chính"></div>
+                                    
+                                    <div class="custom-field">
+                                        <label>Vị trí Mạng *</label>
+                                        <select id="mngCamIsRemote" style="width: 100%; padding: 10px 12px; background-color: #2a2a2a; border: 1px solid #444; color: #fff; border-radius: 4px; outline: none;">
+                                            <option value="false">Camera Nội bộ (LAN - Quét siêu tốc)</option>
+                                            <option value="true">Camera Từ xa (WAN - Xem qua NVR)</option>
+                                        </select>
+                                    </div>
+                                    
+                                    <div class="custom-field"><label>Địa chỉ IP *</label><input type="text" id="mngCamIp" placeholder="192.168..." required></div>
+                                    <div class="custom-flex-row">
+                                        <div class="custom-field" style="flex: 0.4;"><label>Port *</label><input type="number" id="mngCamPort" value="80" required></div>
+                                        <div class="custom-field"><label>Kênh CH *</label><input type="number" id="mngCamChannel" value="1" required></div>
+                                    </div>
+                                    <div class="custom-field"><label>Tài khoản *</label><input type="text" id="mngCamUser" value="admin" required></div>
+                                    <div class="custom-field"><label>Mật khẩu <span id="pwdStar" class="text-danger">*</span></label><input type="password" id="mngCamPwd" required></div>
+                                    <div class="d-flex mt-4" style="gap: 10px;">
+                                        <button type="submit" class="custom-btn custom-btn-success flex-grow-1" id="mngCamSubmitBtn"><i class="fas fa-plus me-1"></i> Lưu Camera</button>
+                                        <button type="button" class="custom-btn custom-btn-secondary" style="display: none;" id="mngCamCancelBtn" onclick="resetCamForm()"><i class="fas fa-times"></i> Hủy</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="flex: 1;">
+                        <div class="table-responsive" style="max-height: 550px; overflow-y: auto;">
+                            <table class="table table-dark table-hover table-bordered border-secondary m-0 text-center align-middle">
+                                <thead class="table-active position-sticky top-0" style="z-index: 1;">
+                                    <tr>
+                                        <th style="width: 8%;">CH</th>
+                                        <th class="text-start">Tên Camera</th>
+                                        <th>Trạng Thái</th>
+                                        <th style="width: 20%;">Hành động</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="mngCamTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="singleCamModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content bg-dark text-light border-secondary">
+            <div class="modal-header border-secondary bg-black bg-opacity-50">
+                <h5 class="modal-title text-info fw-bold" id="singleCamTitle"><i class="fas fa-video me-2"></i>Xem Camera</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-0 text-center" style="background: #000; min-height: 400px; position: relative;">
+                <img id="singleCamImg" src="" style="width: 100%; max-height: 70vh; object-fit: contain; display: none;">
+                <div id="singleCamLoading" class="position-absolute top-50 start-50 translate-middle">
+                    <div class="spinner-border text-info" style="width: 3rem; height: 3rem;" role="status"></div>
+                    <div class="mt-3 text-light fw-bold">Đang tải kết nối luồng IP...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
